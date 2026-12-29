@@ -1,0 +1,43 @@
+{
+  "name": "data-contracts-typescript",
+  "version": "0.1.0",
+  "description": "Validate Open Data Contracts and generate, import and compare Kafka, dbt and Apache Iceberg schemas.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "engines": { "node": ">=22.15" },
+  "keywords": ["odcs", "data-contracts", "kafka", "dbt", "iceberg", "typescript"],
+  "files": ["dist", "docs", "NOTICE", "examples"],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": { "odcs": "./dist/cli.js" },
+  "exports": {
+    ".": "./dist/index.js",
+    "./core": "./dist/core.js",
+    "./kafka": "./dist/kafka/index.js",
+    "./dbt": "./dist/dbt/index.js",
+    "./iceberg": "./dist/iceberg/index.js",
+    "./odcs.schema.json": "./dist/odcs.schema.json",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node -e \"require('node:fs').copyFileSync('src/odcs.schema.json', 'dist/odcs.schema.json')\"",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --test \"test/**/*.test.ts\"",
+    "lint": "oxlint src test scripts examples",
+    "demo": "npm run build && node examples/orders.mjs",
+    "verify:odcs": "node --experimental-strip-types scripts/verify-odcs.mjs",
+    "verify:integration": "npm run build && node scripts/verify-kafka.mjs && node scripts/verify-iceberg.mjs && node scripts/verify-dbt.mjs && node scripts/verify-pipeline.mjs",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "ajv": ">=8.17.1",
+    "ajv-formats": ">=3.0.1",
+    "yaml": ">=2.8.3"
+  },
+  "devDependencies": {
+    "@types/node": ">=22.15.0",
+    "oxlint": ">=1.0.0",
+    "typescript": ">=5.8.3"
+  }
+}

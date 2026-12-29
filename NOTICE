@@ -1,0 +1,11 @@
+data-contracts-typescript
+Copyright 2026 the data-contracts-typescript authors
+
+The Open Data Contract Standard (ODCS) JSON Schema and the corresponding
+TypeScript definitions are based on work by the Bitol Contributors.
+Copyright 2026 The Bitol Contributors
+Licensed under the Apache License, Version 2.0.
+
+The unmodified ODCS v3.2.0 schema is included as odcs.schema.json.
+Source revision d0a71fdc6da6731b0418ed24abd187aaffb99057
+https://github.com/bitol-io/open-data-contract-standard

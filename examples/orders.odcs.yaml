@@ -1,0 +1,54 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: sales-orders
+name: Order events
+version: 1.0.0
+status: active
+domain: sales
+description:
+  purpose: One row per order, priced in cents.
+team:
+  name: Sales data
+  members:
+    - username: order_steward
+      role: owner
+servers:
+  - server: events
+    type: kafka
+    host: ${KAFKA_HOST:-localhost:9092}
+    format: avro
+  - server: warehouse
+    type: iceberg
+    catalog: sales
+    catalogUrl: ${CATALOG_URL:-http://localhost:8181}
+    namespace: analytics
+schema:
+  - name: orders
+    description: Orders accepted by the checkout service.
+    quality:
+      - metric: rowCount
+        mustBeGreaterThan: 0
+    properties:
+      - name: orderId
+        physicalName: order_id
+        logicalType: integer
+        required: true
+        primaryKey: true
+        primaryKeyPosition: 1
+      - name: region
+        logicalType: string
+        required: true
+        partitioned: true
+        partitionKeyPosition: 1
+      - name: status
+        logicalType: string
+        required: true
+        enum:
+          - value: open
+          - value: paid
+      - name: totalCents
+        physicalName: total_cents
+        logicalType: integer
+        logicalTypeOptions:
+          minimum: 0
+        required: true
