@@ -82,6 +82,20 @@ The `version` option is the dataset version as text. The contract keeps its own 
 
 Each column check names the top-level physical field. `params.odcsPath` identifies the rule in the contract, including nested items. Set an explicit rule ID for stable naming across revisions. Rules that share a name within one column or dataset use their contract paths to keep outcomes distinct.
 
+### Include Deequ checks
+
+For a verification run on the same rows, supply the assertions in the export options.
+
+```ts
+const { input } = toOpenLineage(contract, rows, {
+  namespace: 'warehouse.sales',
+  version: '9007199254740993',
+  assertions: verification.openLineageAssertions(),
+});
+```
+
+The first assertions describe the contract. The supplied checks follow in their original order with their individual outcomes, descriptions and text measurements. Give each check a distinct name within its table or physical column. The exporter validates column names and preserves the contract's existing test case names.
+
 ## Use the CLI
 
 The installed command is `odcs`. In a checkout, run `npm run build` and use `node dist/cli.js`. Run `node dist/cli.js --help` to list the supported targets.

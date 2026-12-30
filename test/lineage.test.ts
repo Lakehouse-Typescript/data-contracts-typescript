@@ -168,3 +168,49 @@ test('evaluators share one isolated schema and keep boolean and numeric measurem
   assert.deepEqual(references, [true, true]);
   assert.deepEqual(input.quality.assertions.map(item => item.actual), ['0', 'false', '1%']);
 });
+
+test('supplied verifications share the physical dataset and retain text evidence independently of ODCS', () => {
+  const contract = createContract([{
+    name: 'moves', physicalName: 'daily.moves',
+    properties: [{ name: 'moveId', physicalName: 'move.id', logicalType: 'string' }],
+    quality: [{ metric: 'rowCount', id: 'volume', mustBe: 1 }],
+  }]);
+  const check = {
+    assertion: 'unique', name: 'keys', column: 'move.id', severity: 'warn',
+    success: false, status: 'fail', actual: '9007199254740993', expected: '9007199254740992',
+    description: 'Duplicate identifier',
+  } as const;
+  const supplied = [check, {
+    assertion: 'sample', name: 'keys', status: 'skip', severity: 'error', success: false,
+  }] as const;
+  const { input, diagnostics } = toOpenLineage(contract, [{ 'move.id': 'east' }], {
+    namespace, version, assertions: supplied,
+  });
+  assert.deepEqual(diagnostics, []);
+  assert.equal(input.name, 'daily.moves');
+  assert.equal(input.version, version);
+  assert.deepEqual(input.quality.assertions.map(c => c.name), ['odcs.schema', 'volume', 'keys', 'keys']);
+  assert.deepEqual(input.quality.assertions.slice(2), supplied);
+  assert.notEqual(input.quality.assertions[2], check);
+  input.quality.assertions[2].actual = 'changed';
+  assert.equal(check.actual, '9007199254740993');
+});
+
+test('ambiguous or invalid evidence never escapes under the wrong column or test case', () => {
+  const contract = createContract([{
+    name: 'moves', properties: [{ name: 'moveId', physicalName: 'move.id', logicalType: 'string' }],
+    quality: [{ metric: 'rowCount', id: 'volume', mustBe: 1 }],
+  }]);
+  const check = { assertion: 'size', name: 'rows', success: true, status: 'pass', severity: 'error' } as const;
+  const run = (assertions: (typeof check)[]) => toOpenLineage(contract, [], { namespace, assertions });
+  assert.throws(() => run([check, check]), /Duplicate quality case/);
+  for (const name of ['odcs.schema', 'volume']) {
+    assert.throws(() => toOpenLineage(contract, [], { namespace, assertions: [{ ...check, name }] }), /Duplicate quality case/);
+  }
+  for (const invalid of [
+    { column: 'moveId' }, { success: false }, { name: '' }, { severity: 'medium' },
+    { actual: 9007199254740992 }, { description: {} }, { status: 'unknown' },
+  ]) {
+    assert.throws(() => run([{ ...check, ...invalid } as typeof check]), TypeError);
+  }
+});

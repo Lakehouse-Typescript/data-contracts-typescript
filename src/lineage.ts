@@ -8,6 +8,7 @@ export type LineageAssertion = {
   status: 'pass' | 'fail' | 'skip' | 'error';
   severity: 'error' | 'warn';
   column?: string;
+  description?: string;
   actual?: string;
   expected?: string;
   params?: { odcsPath: string; odcsRuleId?: string };
@@ -46,9 +47,49 @@ export function lineageAssertion(
   };
 }
 
+function text(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
+/** Verify external checks against the same physical fields used by OpenLineage. */
+export function suppliedAssertions(
+  checks: readonly LineageAssertion[], fields: readonly string[],
+): LineageAssertion[] {
+  if (!Array.isArray(checks)) {
+    throw new TypeError('Expected an array of quality assertions');
+  }
+  const columns = new Set(fields);
+  return checks.map(check => {
+    if (!check || !text(check.name) || !text(check.assertion)) {
+      throw new TypeError('Expected an assertion and a test case name');
+    }
+    const { assertion, name, column, severity, success, status, actual, expected, description, params } = check;
+    if (column !== undefined && !columns.has(column)) {
+      throw new TypeError('Unknown quality column ' + column);
+    }
+    if (!['pass', 'fail', 'error', 'skip'].includes(status) || success !== (status === 'pass') ||
+      !['error', 'warn'].includes(severity)) {
+      throw new TypeError('Invalid quality assertion outcome for ' + name);
+    }
+    if ([actual, expected, description].some(value => value !== undefined && typeof value !== 'string') ||
+      (params !== undefined && (!text(params?.odcsPath) ||
+        (params.odcsRuleId !== undefined && !text(params.odcsRuleId))))) {
+      throw new TypeError('Expected textual quality evidence for ' + name);
+    }
+    return {
+      assertion, name, success, status, severity,
+      ...(column !== undefined && { column }),
+      ...(actual !== undefined && { actual }),
+      ...(expected !== undefined && { expected }),
+      ...(description !== undefined && { description }),
+      ...(params && { params: { odcsPath: params.odcsPath, ...(params.odcsRuleId && { odcsRuleId: params.odcsRuleId }) } }),
+    };
+  });
+}
+
 // Case names are scoped to a dataset or one physical root column. An ODCS rule ID
 // can be unique in a nested property yet appear twice under the same root.
-export function assignCaseNames(assertions: LineageAssertion[]) {
+export function assignCaseNames(assertions: LineageAssertion[], supplied: readonly LineageAssertion[]) {
   const key = (check: LineageAssertion) => JSON.stringify([check.column, check.name]);
   const groups = new Map<string, LineageAssertion[]>();
   for (const check of assertions) {
@@ -77,6 +118,18 @@ export function assignCaseNames(assertions: LineageAssertion[]) {
         check.name = check.params.odcsPath + '#' + ++suffix;
       }
       used.add(key(check));
+    }
+  }
+  // Appending a verification run must keep the existing ODCS case identities.
+  if (supplied.length) {
+    const assigned = new Set(assertions.map(key));
+    for (const check of supplied) {
+      const id = key(check);
+      if (assigned.has(id)) {
+        throw new TypeError('Duplicate quality case ' + id);
+      }
+      assigned.add(id);
+      assertions.push(check);
     }
   }
 }

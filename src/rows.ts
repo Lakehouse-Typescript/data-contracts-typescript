@@ -1,4 +1,4 @@
-import { assignCaseNames, lineageAssertion, lineageEvaluator, schemaAssertion, type LineageAssertion } from './lineage.ts';
+import { assignCaseNames, lineageAssertion, lineageEvaluator, schemaAssertion, suppliedAssertions, type LineageAssertion } from './lineage.ts';
 import { formatMatches } from './formats.ts';
 import { prepareContract } from './core.ts';
 import { physicalName, pointer, primaryKeys, selectObject } from './model.ts';
@@ -163,6 +163,8 @@ export function validateRows(contract: DataContract, rows: readonly unknown[], o
 
 export interface LineageOptions extends RowOptions {
   namespace: string;
+  /** Additional checks on this snapshot, keyed by physical column and test case name. */
+  assertions?: readonly LineageAssertion[];
   /** Dataset snapshot or revision, independent of the contract version. */
   version?: string;
 }
@@ -199,6 +201,8 @@ export function toOpenLineage(contract: DataContract, rows: readonly unknown[], 
   if (fields.some(field => !field.name.trim()) || new Set(fields.map(field => field.name)).size !== fields.length) {
     throw new TypeError('Expected distinct nonempty physical field names');
   }
+  const supplied = options.assertions === undefined ? [] :
+    suppliedAssertions(options.assertions, fields.map(field => field.name));
   const assertions: LineageAssertion[] = [];
   const input: LineageInput = {
     namespace, name, fields, rowCount: rows.length,
@@ -207,7 +211,7 @@ export function toOpenLineage(contract: DataContract, rows: readonly unknown[], 
   const validation = options.evaluate ? { ...options, evaluate: lineageEvaluator(options.evaluate) } : options;
   const diagnostics = validatePrepared(prepared, object, rows, validation, assertions);
   assertions.unshift(schemaAssertion(diagnostics.filter(d => d.path.startsWith('/rows/')).length));
-  assignCaseNames(assertions);
+  assignCaseNames(assertions, supplied);
   return { input, diagnostics };
 }
 
