@@ -43,3 +43,31 @@ for (const target of ['dbt', 'iceberg', 'kafka']) {
     assert.ok(drift.diagnostics.some((d: Diagnostic) => d.code.startsWith(target + '.')));
   });
 }
+
+test('the CLI accepts neighboring 64-bit JSON keys and reports true duplicates', () => {
+  const args = ['test', contract, '-', '--closed', '--json'];
+  const row = (id: string) => '{"order_id":' + id + ',"region":"eu","status":"paid","total_cents":1}';
+  const a = row('9007199254740992'), b = row('9007199254740993');
+  assert.deepEqual(JSON.parse(run(args, '[' + a + ',' + b + ']')), { valid: true, diagnostics: [] });
+  const { diagnostics } = JSON.parse(run(args, '[' + a + ',' + b + ',' + b + ']', 1));
+  assert.equal(diagnostics.length, 1);
+  assert.equal(diagnostics[0].path, '/rows/2');
+  assert.equal(diagnostics[0].code, 'primaryKey');
+});
+
+test('the CLI projects the same stable IDs to Arrow and Parquet', () => {
+  const previous = JSON.parse(run(['generate', 'iceberg', contract]));
+  previous.fields[0].id = 73;
+  previous['identifier-field-ids'] = [73];
+  const project = (target: string) => JSON.parse(run([
+    'generate', target, contract, '--previous', '-', '--object', 'orders',
+  ], JSON.stringify(previous)));
+  const arrow = project('arrow');
+  const parquet = project('parquet');
+  assert.equal(arrow.metadata.contract, 'sales-orders');
+  assert.equal(arrow.fields[0].metadata['PARQUET:field_id'], '73');
+  assert.equal(parquet[0].id, 73);
+  assert.equal(parquet[0].name, 'order_id');
+  run(['generate', 'arrow', contract, '--table'], undefined, 2);
+  run(['check', 'parquet', contract, '-'], '{}', 2);
+});

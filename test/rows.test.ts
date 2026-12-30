@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createContract, validateRows, type DataQuality } from '../src/index.ts';
+import { createContract, validateJsonRows, validateRows, type DataQuality } from '../src/index.ts';
 
 test('typed, nested data maps errors to physical row paths', () => {
   const contract = createContract([{ name: 'orders', properties: [
@@ -103,4 +103,60 @@ test('SQL evaluators receive physical names and the original rule stays portable
   assert.deepEqual(result, []);
   assert.equal(sql, 'SELECT COUNT(*) FROM orders_v1 WHERE id IS NULL');
   assert.equal(contract.schema![0].properties![0].quality![0].query, query);
+});
+
+test('JSON preserves nested i64 identities and the declared numeric representation', () => {
+  const integer = { logicalType: 'integer' as const, logicalTypeOptions: { format: 'i64' } };
+  const contract = createContract([{ name: 'events', properties: [
+    { name: 'eventId', physicalName: 'id', ...integer, primaryKey: true },
+    { name: 'measurement', logicalType: 'number' },
+    { name: 'samples', logicalType: 'array', items: integer, logicalTypeOptions: { uniqueItems: true } },
+    { name: 'labels', logicalType: 'map', map: { key: { logicalType: 'string' }, value: integer } },
+    { name: 'nested', logicalType: 'object', properties: [{ name: 'ts', ...integer }] },
+  ] }, { name: 'other' }]);
+  const options = { object: 'events', closed: true };
+  const pair = '[9007199254740992,9007199254740993]';
+  const row = '{"id":9007199254740992,"samples":' + pair + ',"labels":{"a":-9223372036854775808},' +
+    '"measurement":100000000000000000000,"nested":{"ts":9223372036854775807}}';
+  assert.deepEqual(validateJsonRows(contract, '[' + row + ',{"id":9007199254740993}]', options), []);
+  assert.deepEqual(validateJsonRows(contract, '[' + row + ',' + row + ']', options).map(d => [d.path, d.code]),
+    [['/rows/1', 'primaryKey']]);
+  const bad = '[{"id":9223372036854775808,"samples":[-9223372036854775809],"labels":{"a/~":9223372036854775808}}]';
+  assert.deepEqual(validateJsonRows(contract, bad, options).map(d => d.path),
+    ['/rows/0/id', '/rows/0/samples/0', '/rows/0/labels/a~1~0']);
+  assert.throws(() => validateJsonRows(contract, '{}', options), /JSON array/);
+  assert.throws(() => validateJsonRows(contract, '[', options), SyntaxError);
+});
+
+test('integer quality rules agree on bigint and number values across columnar and JSON inputs', () => {
+  const contract = createContract([{ name: 'states', properties: [
+    { name: 'state', logicalType: 'integer', enum: [{ value: 0 }, { value: 1 }], quality: [
+      { metric: 'invalidValues', mustBe: 0 },
+      { metric: 'missingValues', arguments: { missingValues: [0] }, mustBe: 1 },
+    ] },
+  ] }]);
+  for (const rows of [[{ state: 0n }, { state: 1 }], [{ state: 0 }, { state: 1n }]])
+    assert.deepEqual(validateRows(contract, rows), []);
+  const invalid = validateRows(contract, [{ state: 0n }, { state: 2n }]);
+  assert.deepEqual(invalid.map(d => d.code), ['enum', 'quality.failed']);
+});
+
+test('offset timestamps and times preserve microsecond and nanosecond range boundaries', () => {
+  const contract = createContract([{ name: 'readings', properties: [
+    { name: 'ts', logicalType: 'timestamp', logicalTypeOptions: {
+      timezone: true, minimum: '2026-01-01T00:00:00.001001Z', maximum: '2026-01-01T00:00:00.001002Z',
+    } },
+    { name: 't', logicalType: 'time', logicalTypeOptions: {
+      exclusiveMinimum: '11:30:00.000000001', exclusiveMaximum: '11:30:00.000000003',
+    } },
+  ] }]);
+  assert.deepEqual(validateRows(contract, [
+    { ts: '2026-01-01T01:00:00.001001000+01:00', t: '11:30:00.000000002' },
+    { ts: '2025-12-31T19:00:00.001002-05:00', t: '11:30:00.0000000020' },
+  ]), []);
+  const invalid = validateRows(contract, [
+    { ts: '2026-01-01T00:00:00.001002001Z', t: '11:30:00.0000000010' },
+    { ts: '2026-01-01T00:00:00.001000999Z', t: '11:30:00.000000003' },
+  ]);
+  assert.deepEqual(invalid.map(d => d.path), ['/rows/0/ts', '/rows/1/ts', '/rows/0/t', '/rows/1/t']);
 });

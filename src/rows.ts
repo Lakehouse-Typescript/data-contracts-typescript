@@ -1,8 +1,8 @@
 import { formatMatches } from './formats.ts';
 import { prepareContract } from './core.ts';
 import { physicalName, pointer, primaryKeys, selectObject } from './model.ts';
-import { checkQuality, valueKey, type QualityEvaluator } from './quality.ts';
-import type { DataContract, Diagnostic, LogicalTypeOptions, SchemaItemProperty } from './types.ts';
+import { checkQuality, scalarKey, valueKey, type QualityEvaluator } from './quality.ts';
+import type { DataContract, Diagnostic, LogicalTypeOptions, SchemaItemProperty, SchemaObject } from './types.ts';
 
 export type { QualityContext, QualityEvaluator } from './quality.ts';
 
@@ -22,26 +22,46 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
+function timeParts(input: string, type: string) {
+  if (type === 'date') return { seconds: Date.parse(input), fraction: '' };
+  const time = type === 'time' ? '1970-01-01T' + input : input;
+  // Compare the fractional digits separately. Date.parse drops digits after milliseconds.
+  const parts = /^(.*?:\d\d:\d\d)(?:\.(\d+))?([zZ]|[+-]\d\d(?::?\d\d)?)?$/.exec(time);
+  if (!parts) return { seconds: NaN, fraction: '' };
+  const zone = parts[3] ?? 'Z';
+  return {
+    seconds: Date.parse(parts[1] + (zone.length === 3 ? zone + ':00' : zone)),
+    fraction: (parts[2] ?? '').replace(/0+$/, ''),
+  };
+}
+
 function inRange(value: number | bigint | string, options: LogicalTypeOptions, type: string): boolean {
-  function comparable(input: number | bigint | string) {
-    if (typeof input !== 'string') return input;
-    if (type === 'date') return Date.parse(input);
-    const time = type === 'time' ? '1970-01-01T' + input : input;
-    return Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(time) ? time : time + 'Z');
+  if (options.minimum === undefined && options.maximum === undefined &&
+      options.exclusiveMinimum === undefined && options.exclusiveMaximum === undefined) return true;
+  const time = typeof value === 'string' ? timeParts(value, type) : undefined;
+  function compare(limit: number | string) {
+    if (time && typeof limit === 'string') {
+      const boundary = timeParts(limit, type);
+      if (time.seconds !== boundary.seconds) return time.seconds - boundary.seconds;
+      return time.fraction < boundary.fraction ? -1 : time.fraction > boundary.fraction ? 1 : 0;
+    }
+    return value < limit ? -1 : value > limit ? 1 : 0;
   }
-  const n = comparable(value);
-  return (options.minimum === undefined || n >= comparable(options.minimum))
-    && (options.maximum === undefined || n <= comparable(options.maximum))
-    && (options.exclusiveMinimum === undefined || n > comparable(options.exclusiveMinimum))
-    && (options.exclusiveMaximum === undefined || n < comparable(options.exclusiveMaximum));
+  return (options.minimum === undefined || compare(options.minimum) >= 0)
+    && (options.maximum === undefined || compare(options.maximum) <= 0)
+    && (options.exclusiveMinimum === undefined || compare(options.exclusiveMinimum) > 0)
+    && (options.exclusiveMaximum === undefined || compare(options.exclusiveMaximum) < 0);
 }
 
 function integerFits(value: unknown, format?: string) {
   if (typeof value !== 'bigint' && (typeof value !== 'number' || !Number.isSafeInteger(value))) return false;
   if (!format) return true;
+  if (typeof value === 'number' && format === 'i64') return true;
+  if (typeof value === 'number' && format === 'i32') return value >= -2147483648 && value <= 2147483647;
   const bits = Number(format.slice(1));
   const convert = format.startsWith('u') ? BigInt.asUintN : BigInt.asIntN;
-  return convert(bits, BigInt(value)) === BigInt(value);
+  const n = BigInt(value);
+  return convert(bits, n) === n;
 }
 
 function validVector(value: unknown, options: LogicalTypeOptions) {
@@ -62,9 +82,11 @@ function validScalar(value: unknown, field: SchemaItemProperty, pattern?: RegExp
     case 'boolean': return typeof value === 'boolean';
     case 'string': {
       if (typeof value !== 'string') return false;
-      const length = [...value].length;
-      return length >= (options.minLength ?? 0) && length <= (options.maxLength ?? Infinity)
-        && (!pattern || pattern.test(value)) && (!options.format || formatMatches(options.format, value));
+      if (options.minLength !== undefined || options.maxLength !== undefined) {
+        const length = [...value].length;
+        if (length < (options.minLength ?? 0) || length > (options.maxLength ?? Infinity)) return false;
+      }
+      return (!pattern || pattern.test(value)) && (!options.format || formatMatches(options.format, value));
     }
     case 'date': case 'time': case 'timestamp': {
       const format = type === 'timestamp' ? 'date-time' : type;
@@ -90,10 +112,54 @@ function validScalar(value: unknown, field: SchemaItemProperty, pattern?: RegExp
   }
 }
 
+/** Read JSON integer fields from their original tokens before checking keys and ranges. */
+export function validateJsonRows(contract: DataContract, text: string, options: RowOptions = {}): Diagnostic[] {
+  const wide = new WeakMap<object, Map<string, bigint>>();
+  let hasWide = false;
+  const rows: unknown = JSON.parse(text, function (this: object, key: string, value: unknown, context?: { source?: string }) {
+    if (typeof value === 'number' && !Number.isSafeInteger(value) && context?.source && /^-?\d+$/.test(context.source)) {
+      const fields = wide.get(this) ?? new Map<string, bigint>();
+      fields.set(key, BigInt(context.source));
+      wide.set(this, fields);
+      hasWide = true;
+    }
+    return value;
+  });
+  if (!Array.isArray(rows)) throw new Error('Expected a JSON array of rows');
+  const prepared = prepareContract(contract);
+  const object = selectObject(prepared, options.object);
+  if (hasWide) {
+    // Preserve ordinary JSON number semantics for measurements and untyped fields.
+    function restore(parent: object, key: string, field: SchemaItemProperty) {
+      if (!Object.hasOwn(parent, key)) return;
+      const row = parent as Record<string, unknown>;
+      if (field.logicalType === 'integer') {
+        const exact = wide.get(parent)?.get(key);
+        if (exact !== undefined) row[key] = exact;
+        return;
+      }
+      const value = row[key];
+      if (Array.isArray(value) && field.items) {
+        for (let i = 0; i < value.length; i++) restore(value, String(i), field.items);
+      } else if (record(value)) {
+        if (field.map) for (const name of Object.keys(value)) restore(value, name, field.map.value);
+        for (const child of field.properties ?? []) restore(value, physicalName(child), child);
+      }
+    }
+    for (const row of rows) if (record(row)) {
+      for (const child of object.properties ?? []) restore(row, physicalName(child), child);
+    }
+  }
+  return validatePrepared(prepared, object, rows, options);
+}
+
 /** Validate physical rows against one object, including nested fields and batch-level quality rules. */
 export function validateRows(contract: DataContract, rows: readonly unknown[], options: RowOptions = {}): Diagnostic[] {
   const prepared = prepareContract(contract);
-  const object = selectObject(prepared, options.object);
+  return validatePrepared(prepared, selectObject(prepared, options.object), rows, options);
+}
+
+function validatePrepared(prepared: DataContract, object: SchemaObject, rows: readonly unknown[], options: RowOptions) {
   const diagnostics: Diagnostic[] = [];
   const base = '/schema/' + prepared.schema!.indexOf(object);
   const keys = primaryKeys(object).map(physicalName);
@@ -102,13 +168,22 @@ export function validateRows(contract: DataContract, rows: readonly unknown[], o
     diagnostics.push({ path, code, message });
   }
 
-  function check(field: SchemaItemProperty, samples: Sample[], schemaPath: string, root = false) {
+  function check(field: SchemaItemProperty, samples: Sample[], schemaPath: string, root = false, property?: string) {
     const limits = field.logicalTypeOptions ?? {};
     const seen = new Set<string>();
     const objects: Sample[] = [], items: Sample[] = [], mapKeys: Sample[] = [], mapValues: Sample[] = [];
     const pattern = limits.pattern === undefined ? undefined : new RegExp(limits.pattern, 'u');
     const type = field.logicalType ?? (field.properties ? 'object' : undefined);
-    for (const { value, path } of samples) {
+    const allowed = field.enum && new Set<unknown>(field.enum.map(entry => entry.value));
+    const declared = options.closed && field.properties ? new Set(field.properties.map(physicalName)) : undefined;
+    const values: unknown[] | undefined = field.quality?.length ? [] : undefined;
+    // Reuse the parent samples for sibling columns and escape each physical name once.
+    const suffix = property === undefined ? '' : pointer('', property);
+    for (const sample of samples) {
+      const value = property === undefined ? sample.value : Object.hasOwn(sample.value as object, property)
+        ? (sample.value as Record<string, unknown>)[property] : undefined;
+      values?.push(value);
+      const path = sample.path + suffix;
       if (value == null) {
         if (root || field.required || field.primaryKey) fail(path, 'required', 'Expected a non-null value');
         continue;
@@ -118,19 +193,19 @@ export function validateRows(contract: DataContract, rows: readonly unknown[], o
         if (seen.has(key)) fail(path, 'unique', 'Duplicate value');
         seen.add(key);
       }
-      if (field.enum && !field.enum.some(entry => value === entry.value))
+      if (allowed && !allowed.has(scalarKey(value)))
         fail(path, 'enum', 'Value falls outside the enumeration');
       if (type === 'object' && record(value)) {
-        objects.push({ path, value });
+        objects.push(property === undefined ? sample : { path, value });
         if (root && keys.length) {
-          const tuple = keys.map(key => value[key]);
+          const tuple = keys.map(key => Object.hasOwn(value, key) ? value[key] : undefined);
           if (tuple.every(item => item != null)) {
             const id = valueKey(tuple);
             if (seenKeys.has(id)) fail(path, 'primaryKey', `Duplicate primary key (${keys.join(', ')})`);
             seenKeys.add(id);
           }
         }
-        const names = Object.keys(value);
+        const names = declared || limits.minProperties || limits.maxProperties !== undefined ? Object.keys(value) : [];
         if (names.length < (limits.minProperties ?? 0) || names.length > (limits.maxProperties ?? Infinity))
           fail(path, 'properties', 'Object size outside the allowed range');
         for (const name of limits.required ?? []) {
@@ -138,9 +213,9 @@ export function validateRows(contract: DataContract, rows: readonly unknown[], o
           const key = child ? physicalName(child) : name;
           if (!Object.hasOwn(value, key)) fail(pointer(path, key), 'required', 'Missing object property');
         }
-        if (options.closed && field.properties) {
+        if (declared) {
           for (const name of names) {
-            if (!field.properties.some(child => physicalName(child) === name))
+            if (!declared.has(name))
               fail(pointer(path, name), 'extra', 'Unexpected property');
           }
         }
@@ -162,19 +237,14 @@ export function validateRows(contract: DataContract, rows: readonly unknown[], o
     }
 
     field.properties?.forEach((child, i) => {
-      const key = physicalName(child);
-      check(child, objects.map(({ path, value }) => ({
-        path: pointer(path, key),
-        value: Object.hasOwn(value as object, key) ? (value as Record<string, unknown>)[key] : undefined,
-      })), schemaPath + '/properties/' + i);
+      check(child, objects, schemaPath + '/properties/' + i, false, physicalName(child));
     });
     if (field.items) check(field.items, items, schemaPath + '/items');
     if (field.map) {
       check({ ...field.map.key, required: true }, mapKeys, schemaPath + '/map/key');
       check(field.map.value, mapValues, schemaPath + '/map/value');
     }
-    if (field.quality?.length) {
-      const values = samples.map(sample => sample.value);
+    if (values && field.quality) {
       field.quality.forEach((rule, i) => {
         const issue = checkQuality({ rule, object, field: root ? undefined : field, values },
           schemaPath + '/quality/' + i, options.evaluate);

@@ -12,6 +12,12 @@ export interface QualityContext {
 
 export type QualityEvaluator = (context: QualityContext) => number | boolean | undefined;
 
+// Avro and Arrow can represent a small integer as bigint, while the rule uses a JSON number.
+export function scalarKey(value: unknown): unknown {
+  if (typeof value === 'bigint' && Number.isSafeInteger(Number(value))) return Number(value);
+  return value ?? null;
+}
+
 // Group by content. Keys may be composite, nested or wider than a JS number.
 export function valueKey(value: unknown): string {
   if (Array.isArray(value)) return '[' + value.map(valueKey).join(',') + ']';
@@ -42,7 +48,8 @@ function metricValue({ object, field, rule, values }: QualityContext): number {
     case 'missingValues': {
       const missing = args.missingValues ?? [null, ''];
       if (!Array.isArray(missing)) throw new Error('Expected an array of missingValues');
-      count = values.filter(item => missing.includes(item ?? null)).length;
+      const markers = new Set(missing.map(scalarKey));
+      count = values.filter(item => markers.has(scalarKey(item))).length;
       break;
     }
     case 'invalidValues': {
@@ -50,7 +57,8 @@ function metricValue({ object, field, rule, values }: QualityContext): number {
       if (valid !== undefined && !Array.isArray(valid)) throw new Error('Expected an array of validValues');
       const pattern = typeof args.pattern === 'string' ? new RegExp(args.pattern, 'u') : undefined;
       if (!valid && !pattern) throw new Error('Supply validValues or a pattern for invalidValues');
-      count = values.filter(value => (valid && !valid.includes(value ?? null)) ||
+      const allowed = valid && new Set(valid.map(scalarKey));
+      count = values.filter(value => (allowed && !allowed.has(scalarKey(value))) ||
         (pattern && (typeof value !== 'string' || !pattern.test(value)))).length;
       break;
     }

@@ -60,6 +60,20 @@ Generation and row checks apply inline defaults. A missing or empty value uses t
 
 `validateRows(contract, rows, { object, closed, evaluate })` accepts a batch of logical values keyed by physical column names. Use `closed: true` for an exact column set. Row errors include paths such as `/rows/1/items/0/sku`. Quality failures point to the rule in the contract.
 
+Use `validateJsonRows(contract, text, options)` for a JSON array straight from a file or message. It reads whole integer tokens at their original precision for declared integer fields, including nested objects, arrays and map values. The `odcs test` command uses this same path. For example, the two keys in this batch stay distinct.
+
+```ts
+import { createContract, validateJsonRows } from 'data-contracts-typescript';
+
+const events = createContract([{ name: 'events', properties: [
+  { name: 'id', logicalType: 'integer', logicalTypeOptions: { format: 'i64' }, primaryKey: true },
+] }]);
+const text = '[{"id":9007199254740992},{"id":9007199254740993}]';
+console.log(validateJsonRows(events, text)); // []
+```
+
+Integer enumerations and quality rules match equal safe numbers and `bigint` values. Time and timestamp bounds compare fractional seconds at the precision in the input, after applying the UTC offset.
+
 | Field | Batch representation |
 | --- | --- |
 | Integer | Safe JavaScript integer or `bigint`. An explicit signed or unsigned format checks the width. |
@@ -70,6 +84,34 @@ Generation and row checks apply inline defaults. A missing or empty value uses t
 | Vector | Numeric array checked for dimensions, integral element ranges and optional unit norm |
 
 Primary keys require values and form a unique tuple per batch. `unique` checks populated values. Optional fields allow nulls. `logicalTypeOptions.required` on an object governs presence, while a property's `required` flag governs nullability. Specify `logicalType` for value checks and `physicalType` for native type selection. Use logical values before converting to Avro bytes or Iceberg storage representations.
+
+## Share one schema across Arrow and Parquet
+
+Use the contract's physical names, types and nullability for both writers.
+For an evolving table, pass the current Iceberg schema or table metadata as
+`previous`. Metadata also retains the highest ID assigned to retired fields.
+
+```ts
+import { toArrow, toParquet } from 'data-contracts-typescript';
+import { tableFromRows, tableToIPC } from 'arrow-typescript';
+import { writeParquet } from 'parquet-typescript';
+
+const options = { object: 'orders', previous: metadata };
+const batch = tableFromRows(rows, toArrow(contract, options));
+const ipc = tableToIPC(batch, 'file');
+const parquet = writeParquet(toParquet(contract, options), rows);
+```
+
+Use values in each writer's native representation. For example, signed 64-bit
+integers use `bigint`. Arrow fields carry `PARQUET:field_id`, and the schema
+carries the contract ID and version. Parquet fields carry the same IDs,
+including list elements and map keys and values. Set the Iceberg
+`fieldId` custom property to carry an identity through a physical rename.
+
+```sh
+odcs generate arrow orders.odcs.yaml --previous metadata.json
+odcs generate parquet orders.odcs.yaml --previous metadata.json
+```
 
 ## Apply quality rules
 

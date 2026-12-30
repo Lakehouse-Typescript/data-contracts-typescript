@@ -5,7 +5,7 @@ import { stringify } from 'yaml';
 import {
   checkDbt, checkIceberg, checkKafka, ContractError, fromDbt, fromIceberg, fromKafka,
   parseContract, prepareContract, stringifyContract, toDbt, toIceberg, toIcebergTable,
-  toKafka, validateRows, type Diagnostic,
+  toArrow, toKafka, toParquet, validateJsonRows, type Diagnostic,
 } from './index.ts';
 
 const help = `Usage
@@ -17,6 +17,8 @@ const help = `Usage
 
 Targets
   kafka    Registry key and value schemas. Use --format avro|json or --topic NAME.
+  arrow    Arrow schema with field IDs (generate).
+  parquet  Parquet writer fields with nested IDs (generate).
   dbt      Model properties YAML. Import and check also accept manifest.json.
   iceberg  Iceberg schema JSON. Use --table for the partition spec and server.
            Use --previous FILE to retain field IDs during generation or checks.
@@ -84,7 +86,8 @@ function main() {
 
   const targeted = ['generate', 'import', 'check'].includes(command);
   const target = targeted ? args[0] : undefined;
-  if (targeted && !['kafka', 'dbt', 'iceberg'].includes(target!)) throw new Error(`Unknown target ${target}`);
+  const columnar = command === 'generate' && (target === 'arrow' || target === 'parquet');
+  if (targeted && !columnar && !['kafka', 'dbt', 'iceberg'].includes(target!)) throw new Error(`Unknown target ${target}`);
   const allowed = new Set(['json']);
   if (command !== 'import') allowed.add('variables').add('references');
   if (command !== 'validate' && !(target === 'dbt' && command === 'import')) allowed.add('object');
@@ -94,6 +97,7 @@ function main() {
     allowed.add('topic');
     if (command !== 'import') allowed.add('server').add('format');
   }
+  if (columnar) allowed.add('previous');
   if (target === 'iceberg' && command !== 'import') {
     allowed.add('previous');
     if (command === 'generate') allowed.add('table');
@@ -118,9 +122,7 @@ function main() {
   const contract = values.variables ? prepareContract(raw, variables(values.variables)) : raw;
   if (command === 'validate') return report([], asJson);
   if (command === 'test') {
-    const rows = JSON.parse(read(args[1]));
-    if (!Array.isArray(rows)) throw new Error('Expected a JSON array of rows');
-    return report(validateRows(contract, rows, { object, closed: values.closed }), asJson);
+    return report(validateJsonRows(contract, read(args[1]), { object, closed: values.closed }), asJson);
   }
 
   const iceberg = { object, previous: values.previous ? JSON.parse(read(values.previous)) : undefined };
@@ -131,6 +133,8 @@ function main() {
       : checkIceberg(contract, input, iceberg);
     return report(issues, asJson);
   }
+  if (target === 'arrow') return json(toArrow(contract, iceberg));
+  if (target === 'parquet') return json(toParquet(contract, iceberg));
   if (target === 'kafka') return json(toKafka(contract, { object, format, topic, server }));
   if (target === 'iceberg') return json(values.table ? toIcebergTable(contract, { ...iceberg, server }) : toIceberg(contract, iceberg));
   const properties = toDbt(contract, { object });
