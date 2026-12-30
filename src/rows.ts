@@ -1,9 +1,11 @@
+import { assignCaseNames, lineageAssertion, lineageEvaluator, schemaAssertion, type LineageAssertion } from './lineage.ts';
 import { formatMatches } from './formats.ts';
 import { prepareContract } from './core.ts';
 import { physicalName, pointer, primaryKeys, selectObject } from './model.ts';
 import { checkQuality, scalarKey, valueKey, type QualityEvaluator } from './quality.ts';
 import type { DataContract, Diagnostic, LogicalTypeOptions, SchemaItemProperty, SchemaObject } from './types.ts';
 
+export type { LineageAssertion } from './lineage.ts';
 export type { QualityContext, QualityEvaluator } from './quality.ts';
 
 export interface RowOptions {
@@ -159,7 +161,60 @@ export function validateRows(contract: DataContract, rows: readonly unknown[], o
   return validatePrepared(prepared, selectObject(prepared, options.object), rows, options);
 }
 
-function validatePrepared(prepared: DataContract, object: SchemaObject, rows: readonly unknown[], options: RowOptions) {
+export interface LineageOptions extends RowOptions {
+  namespace: string;
+  /** Dataset snapshot or revision, independent of the contract version. */
+  version?: string;
+}
+
+export interface LineageInput {
+  namespace: string;
+  name: string;
+  fields: { name: string; type?: string; description?: string }[];
+  version?: string;
+  rowCount: number;
+  quality: { assertions: LineageAssertion[] };
+}
+
+/** Validate once and pass the input directly to OpenLineage createDatasetLineage. */
+export function toOpenLineage(contract: DataContract, rows: readonly unknown[], options: LineageOptions) {
+  const { namespace, version } = options;
+  if (typeof namespace !== 'string' || !namespace.trim()) {
+    throw new TypeError('Expected a dataset namespace');
+  }
+  if (version !== undefined && (typeof version !== 'string' || !version.trim())) {
+    throw new TypeError('Expected a dataset version as text');
+  }
+  const prepared = prepareContract(contract);
+  const object = selectObject(prepared, options.object);
+  const name = physicalName(object);
+  if (!name.trim()) {
+    throw new TypeError('Expected a dataset name');
+  }
+  const fields = (object.properties ?? []).map(field => ({
+    name: physicalName(field),
+    ...(field.physicalType && { type: field.physicalType }),
+    ...(field.description && { description: field.description }),
+  }));
+  if (fields.some(field => !field.name.trim()) || new Set(fields.map(field => field.name)).size !== fields.length) {
+    throw new TypeError('Expected distinct nonempty physical field names');
+  }
+  const assertions: LineageAssertion[] = [];
+  const input: LineageInput = {
+    namespace, name, fields, rowCount: rows.length,
+    ...(version !== undefined && { version }), quality: { assertions },
+  };
+  const validation = options.evaluate ? { ...options, evaluate: lineageEvaluator(options.evaluate) } : options;
+  const diagnostics = validatePrepared(prepared, object, rows, validation, assertions);
+  assertions.unshift(schemaAssertion(diagnostics.filter(d => d.path.startsWith('/rows/')).length));
+  assignCaseNames(assertions);
+  return { input, diagnostics };
+}
+
+function validatePrepared(
+  prepared: DataContract, object: SchemaObject, rows: readonly unknown[], options: RowOptions,
+  assertions?: LineageAssertion[],
+) {
   const diagnostics: Diagnostic[] = [];
   const base = '/schema/' + prepared.schema!.indexOf(object);
   const keys = primaryKeys(object).map(physicalName);
@@ -168,7 +223,7 @@ function validatePrepared(prepared: DataContract, object: SchemaObject, rows: re
     diagnostics.push({ path, code, message });
   }
 
-  function check(field: SchemaItemProperty, samples: Sample[], schemaPath: string, root = false, property?: string) {
+  function check(field: SchemaItemProperty, samples: Sample[], schemaPath: string, root = false, property?: string, column?: string) {
     const limits = field.logicalTypeOptions ?? {};
     const seen = new Set<string>();
     const objects: Sample[] = [], items: Sample[] = [], mapKeys: Sample[] = [], mapValues: Sample[] = [];
@@ -237,18 +292,25 @@ function validatePrepared(prepared: DataContract, object: SchemaObject, rows: re
     }
 
     field.properties?.forEach((child, i) => {
-      check(child, objects, schemaPath + '/properties/' + i, false, physicalName(child));
+      const name = physicalName(child);
+      check(child, objects, schemaPath + '/properties/' + i, false, name, column ?? name);
     });
-    if (field.items) check(field.items, items, schemaPath + '/items');
+    if (field.items) check(field.items, items, schemaPath + '/items', false, undefined, column);
     if (field.map) {
-      check({ ...field.map.key, required: true }, mapKeys, schemaPath + '/map/key');
-      check(field.map.value, mapValues, schemaPath + '/map/value');
+      check({ ...field.map.key, required: true }, mapKeys, schemaPath + '/map/key', false, undefined, column);
+      check(field.map.value, mapValues, schemaPath + '/map/value', false, undefined, column);
     }
     if (values && field.quality) {
       field.quality.forEach((rule, i) => {
-        const issue = checkQuality({ rule, object, field: root ? undefined : field, values },
-          schemaPath + '/quality/' + i, options.evaluate);
-        if (issue) diagnostics.push(issue);
+        const path = schemaPath + '/quality/' + i;
+        const result = checkQuality({ rule, object, field: root ? undefined : field, values }, path, options.evaluate);
+        if (!result) {
+          return;
+        }
+        if (result.issue) {
+          diagnostics.push(result.issue);
+        }
+        assertions?.push(lineageAssertion(rule, path, result, column));
       });
     }
   }

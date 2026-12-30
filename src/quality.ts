@@ -95,11 +95,21 @@ function passes(rule: DataQuality, value: number | boolean): boolean {
     && (!rule.mustNotBeBetween || typeof value === 'number' && !between(rule.mustNotBeBetween));
 }
 
+export interface QualityResult {
+  issue?: Diagnostic;
+  value?: boolean | number;
+}
+
+export function expectation(rule: DataQuality): string {
+  return Object.entries(rule).filter(([key]) => key.startsWith('must'))
+    .map(([key, value]) => key + ' ' + JSON.stringify(value)).join(' and ');
+}
+
 export function checkQuality(
   context: QualityContext,
   path: string,
   evaluate?: QualityEvaluator,
-): Diagnostic | undefined {
+): QualityResult | undefined {
   const { rule } = context;
   if (rule.type === 'text' || (!rule.type && !rule.metric)) return;
   const label = rule.id ?? rule.name ?? rule.metric ?? rule.engine ?? 'SQL';
@@ -117,16 +127,16 @@ export function checkQuality(
       result = rule.type === 'custom' ? evaluate?.(context) : metricValue(context);
     }
   } catch (error) {
-    return { path, code: 'quality.evaluation', message: `${label} failed to run. ${error instanceof Error ? error.message : error}` };
+    return { issue: { path, code: 'quality.evaluation', message: `${label} failed to run. ${error instanceof Error ? error.message : error}` } };
   }
   if (result === undefined)
-    return { path, code: 'quality.skipped', severity: 'warning', message: `Supply an evaluator for ${label}` };
+    return { issue: { path, code: 'quality.skipped', severity: 'warning', message: `Supply an evaluator for ${label}` } };
   if (typeof result !== 'boolean' && !Number.isFinite(result))
-    return { path, code: 'quality.evaluation', message: `${label} requires a finite number or boolean` };
-  if (rule.type === 'custom' ? result === true : passes(rule, result)) return;
+    return { issue: { path, code: 'quality.evaluation', message: `${label} requires a finite number or boolean` } };
+  if (rule.type === 'custom' ? result === true : passes(rule, result)) {
+    return { value: result };
+  }
   const severity = rule.severity === 'warning' || rule.severity === 'info' ? rule.severity : 'error';
-  const expectations = Object.entries(rule).filter(([key]) => key.startsWith('must'))
-    .map(([key, value]) => key + ' ' + JSON.stringify(value)).join(' and ');
-  return { path, code: 'quality.failed', severity,
-    message: `${label} measured ${result}${rule.unit === 'percent' ? '%' : ''}, expected ${expectations || 'true'}` };
+  return { value: result, issue: { path, code: 'quality.failed', severity,
+    message: `${label} measured ${result}${rule.unit === 'percent' ? '%' : ''}, expected ${expectation(rule) || 'true'}` } };
 }

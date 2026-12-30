@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { stringify } from 'yaml';
@@ -8,7 +9,7 @@ import {
   toArrow, toKafka, toParquet, validateJsonRows, type Diagnostic,
 } from './index.ts';
 
-const help = `Usage
+const help = `Usage:
   odcs validate CONTRACT [--references]
   odcs generate TARGET CONTRACT [--object NAME]
   odcs check TARGET CONTRACT ARTIFACT [--object NAME]
@@ -31,6 +32,10 @@ Options
   --closed          Reject extra properties in row data
   --json            Write diagnostics, dbt properties or imported contracts as JSON
   -h, --help        Print this guide
+  --version         Print the package version when used alone
+
+Example:
+  odcs validate examples/orders.odcs.yaml --json
 
 Read one input from stdin with -. Output goes to stdout.
 Exit codes are 0 for success, 1 for validation or drift, and 2 for input or usage errors.`;
@@ -66,6 +71,11 @@ function report(issues: Diagnostic[], asJson: boolean) {
 }
 
 function main() {
+  if (process.argv.length === 3 && process.argv[2] === '--version') {
+    const { version } = createRequire(import.meta.url)('../package.json') as { version: string };
+    console.log(version);
+    return;
+  }
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     options: {
@@ -147,6 +157,9 @@ try {
   if (error instanceof ContractError) report(error.diagnostics, process.argv.includes('--json'));
   else {
     console.error(error instanceof Error ? error.message : String(error));
+    if (error instanceof Error && 'code' in error && error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION') {
+      console.error('Run odcs --help for usage.');
+    }
     process.exitCode = 2;
   }
 }

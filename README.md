@@ -2,7 +2,7 @@
 
 Use one [Open Data Contract Standard](https://bitol-io.github.io/open-data-contract-standard/latest/) document to describe a Kafka event, enforce a dbt model and define an Apache Iceberg table. Validate the contract, check a batch of records, or compare an existing schema with the contract.
 
-Node.js 22.15+ · ESM · [Apache 2.0](LICENSE) · [Notice](NOTICE)
+Node.js 22.15+ · ESM · [Quick start](#try-the-orders-example) · [CLI](#use-the-cli) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
 ## Try the orders example
 
@@ -54,9 +54,39 @@ console.log(issues[0].path, issues[0].code); // /rows/0/status enum
 
 Use the root import or the `/core`, `/kafka`, `/dbt` and `/iceberg` entry points. Each importer creates a v3.2.0 contract with the metadata represented by the native input. Keep the original ODCS document for ownership, SLAs, descriptions and quality rules that span systems.
 
+## Send quality results to OpenLineage
+
+Use `toOpenLineage` to validate physical rows and describe the input to a run in one pass. With the [orders example](examples/orders.odcs.yaml) and the [OpenLineage package](https://github.com/Lakehouse-Typescript/openlineage-typescript), publish the observed row count and rule results for the dataset snapshot you read.
+
+```ts
+import { readFileSync } from 'node:fs';
+import { parseContract, toOpenLineage } from 'data-contracts-typescript';
+import { createDatasetLineage } from 'openlineage';
+
+const contract = parseContract(readFileSync('examples/orders.odcs.yaml', 'utf8'));
+const rows = JSON.parse(readFileSync('examples/orders.json', 'utf8'));
+const { input, diagnostics } = toOpenLineage(contract, rows, {
+  namespace: 'warehouse.sales',
+  version: '9007199254740993',
+  closed: true,
+});
+const datasets = createDatasetLineage({
+  producer: 'https://example.org/orders',
+  inputs: { orders: input },
+  outputs: [],
+});
+console.log(datasets.inputs[0].inputFacets, diagnostics);
+```
+
+The `version` option is the dataset version as text. The contract keeps its own version. The first assertion, `odcs.schema`, counts structural diagnostics. The remaining assertions cover executable rules with `pass`, `fail`, `error` or `skip` status. Use `evaluate` for SQL and custom rules. Queries, input rows and evaluator error messages stay local. The returned diagnostics use the same paths as `validateRows`.
+
+Each column check names the top-level physical field. `params.odcsPath` identifies the rule in the contract, including nested items. Set an explicit rule ID for stable naming across revisions. Rules that share a name within one column or dataset use their contract paths to keep outcomes distinct.
+
 ## Use the CLI
 
-The installed command is `odcs`. In a checkout, run `npm run build` and use `node dist/cli.js`.
+The installed command is `odcs`. In a checkout, run `npm run build` and use `node dist/cli.js`. Run `node dist/cli.js --help` to list the supported targets.
+
+Use `node dist/cli.js --version` on its own for the CLI build. In `odcs import iceberg orders.iceberg.json --version 2.0.0`, the value sets the imported contract’s version. The [catalog example](https://github.com/Lakehouse-Typescript/openmetadata-typescript) follows a quality result into a downstream report.
 
 ```sh
 node dist/cli.js validate examples/orders.odcs.yaml

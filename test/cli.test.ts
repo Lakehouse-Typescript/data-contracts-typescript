@@ -29,6 +29,14 @@ test('the CLI accepts YAML or JSON on stdin, reports errors and rejects mismatch
   run(['generate', 'unknown', contract], undefined, 2);
 });
 
+test('standalone --version identifies the CLI and import keeps the contract version', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(run(['--version']).trim(), manifest.version);
+  const schema = run(['generate', 'iceberg', contract]);
+  const imported = parseContract(run(['import', 'iceberg', '-', '--version', '2.3.4'], schema));
+  assert.equal(imported.version, '2.3.4');
+});
+
 for (const target of ['dbt', 'iceberg', 'kafka']) {
   test(`the CLI generates, imports, checks and detects changes to ${target}`, () => {
     const extra = target === 'iceberg' ? ['--table'] : target === 'kafka' ? ['--format', 'json'] : [];
