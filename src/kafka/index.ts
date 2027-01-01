@@ -15,18 +15,18 @@ export interface KafkaOptions {
   server?: string;
 }
 
-export interface KafkaSubject {
+export interface KafkaSubject<Format extends KafkaFormat = KafkaFormat> {
   subject: string;
-  schemaType: 'AVRO' | 'JSON';
+  schemaType: Uppercase<Format>;
   schema: string;
 }
 
-export interface KafkaArtifact {
+export interface KafkaArtifact<Format extends KafkaFormat = KafkaFormat> {
   topic: string;
   brokers?: string[];
   keyFields: string[];
-  key?: KafkaSubject;
-  value: KafkaSubject;
+  key?: KafkaSubject<Format>;
+  value: KafkaSubject<Format>;
 }
 
 function selectedFormat(value: unknown): KafkaFormat {
@@ -37,6 +37,10 @@ function selectedFormat(value: unknown): KafkaFormat {
   }
 }
 
+export function toKafka<Format extends KafkaFormat>(
+  contract: DataContract, options: KafkaOptions & { format: Format },
+): KafkaArtifact<Format>;
+export function toKafka(contract: DataContract, options?: KafkaOptions): KafkaArtifact;
 export function toKafka(contract: DataContract, options: KafkaOptions = {}): KafkaArtifact {
   const prepared = prepareContract(contract);
   const source = selectObject(prepared, options.object);

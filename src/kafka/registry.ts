@@ -1,23 +1,23 @@
 import type { Diagnostic } from '../types.ts';
 import type { KafkaArtifact, KafkaSubject } from './index.ts';
 
-type Request = Pick<KafkaSubject, 'schema' | 'schemaType'>;
+export type KafkaSchemaRequest = Pick<KafkaSubject, 'schema' | 'schemaType'>;
 
-interface Registry {
-  registerSchema(subject: string, request: Request): Promise<{ id: number }>;
-  checkCompatibility(subject: string, request: Request, options: { verbose: boolean }):
+export interface KafkaRegistry {
+  registerSchema(subject: string, request: KafkaSchemaRequest): Promise<{ id: number }>;
+  checkCompatibility(subject: string, request: KafkaSchemaRequest, options: { verbose: boolean }):
     Promise<{ isCompatible: boolean; messages?: readonly string[] }>;
 }
 
-interface Serde {
-  encode(subject: string, request: Request, value: unknown): Promise<Uint8Array | null>;
+export interface KafkaSerde {
+  encode(subject: string, request: KafkaSchemaRequest, value: unknown): Promise<Uint8Array | null>;
 }
 
-function request({ schema, schemaType }: KafkaSubject): Request {
+function request({ schema, schemaType }: KafkaSubject): KafkaSchemaRequest {
   return { schema, schemaType };
 }
 
-export async function checkKafkaCompatibility(client: Pick<Registry, 'checkCompatibility'>, artifact: KafkaArtifact) {
+export async function checkKafkaCompatibility(client: Pick<KafkaRegistry, 'checkCompatibility'>, artifact: KafkaArtifact) {
   const issues: Diagnostic[] = [];
   for (const role of ['key', 'value'] as const) {
     const entry = artifact[role];
@@ -31,12 +31,12 @@ export async function checkKafkaCompatibility(client: Pick<Registry, 'checkCompa
   return issues;
 }
 
-export async function registerKafka(client: Pick<Registry, 'registerSchema'>, artifact: KafkaArtifact) {
+export async function registerKafka(client: Pick<KafkaRegistry, 'registerSchema'>, artifact: KafkaArtifact) {
   const register = async (entry: KafkaSubject) => (await client.registerSchema(entry.subject, request(entry))).id;
   return { ...(artifact.key ? { key: await register(artifact.key) } : {}), value: await register(artifact.value) };
 }
 
-export async function encodeKafkaMessage(serde: Serde, artifact: KafkaArtifact, row: Record<string, unknown>) {
+export async function encodeKafkaMessage(serde: KafkaSerde, artifact: KafkaArtifact, row: Record<string, unknown>) {
   const fields = artifact.keyFields.map(name => {
     if (!Object.hasOwn(row, name) || row[name] == null) throw new Error(`Missing Kafka key field "${name}"`);
     return [name, row[name]];

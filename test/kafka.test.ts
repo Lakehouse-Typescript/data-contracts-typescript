@@ -75,6 +75,8 @@ test('JSON Schema enforces nested names, required fields, enum, scalar, map and 
     } },
   );
   const artifact = toKafka(contract, { format: 'json' });
+  const schemaType: 'JSON' = artifact.value.schemaType;
+  assert.equal(schemaType, 'JSON');
   const validate = new Ajv2020({ formats: fullFormats, strict: false }).compile(JSON.parse(artifact.value.schema));
   const base = { order_id: 2, store: 's', amount: 0.5 };
   assert.ok(validate(base));

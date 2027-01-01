@@ -2,6 +2,14 @@
   "name": "data-contracts-typescript",
   "version": "0.1.0",
   "description": "Validate Open Data Contracts and generate, import and compare Kafka, dbt and Apache Iceberg schemas.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lakehouse-Typescript/data-contracts-typescript.git"
+  },
+  "homepage": "https://github.com/Lakehouse-Typescript/data-contracts-typescript#readme",
+  "bugs": {
+    "url": "https://github.com/Lakehouse-Typescript/data-contracts-typescript/issues"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,
