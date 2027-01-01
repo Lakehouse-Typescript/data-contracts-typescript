@@ -2,7 +2,7 @@
 
 Use one [Open Data Contract Standard](https://bitol-io.github.io/open-data-contract-standard/latest/) document to describe a Kafka event, enforce a dbt model and define an Apache Iceberg table. Validate the contract, check a batch of records, or compare an existing schema with the contract.
 
-Node.js 22.15+ · ESM · [Quick start](#try-the-orders-example) · [Install from source](#install-from-source) · [CLI](#use-the-cli) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
+Node.js 22.15+ · ESM · [Quick start](#try-the-orders-example) · [Install from source](#install-from-source) · [CLI](#use-the-cli) · [Contract guide](docs/contracts.md) · [Ecosystem](https://github.com/Lakehouse-Typescript/lakehouse-ecosystem-docs) · [Apache 2.0](LICENSE) · [Notice](NOTICE)
 
 ## Try the orders example
 
@@ -122,7 +122,18 @@ Generation runs locally. Use `registerKafka` with your registry client to regist
 
 ## Install from source
 
-From the repository root, install this checkout in a temporary project. The last command prints the version of the installed `odcs` CLI.
+### Run the local CLI
+
+After `npm install` and `npm run build` in the repository root, use these commands to see the options and version for `odcs`.
+
+```sh
+npm run --silent cli -- --help
+npm run --silent cli -- --version
+```
+
+### Test the npm archive
+
+Pack the checkout and install the archive in a temporary project. The final command prints the version of `odcs` from that project.
 
 ```sh
 npm install

@@ -1,5 +1,7 @@
 # Kafka topics and Schema Registry
 
+[Project overview](../README.md) · [Quick start](../README.md#try-the-orders-example) · [CLI](../README.md#use-the-cli)
+
 Generate Avro or JSON Schema from one ODCS object. The [ODCS Kafka example](https://github.com/bitol-io/open-data-contract-standard/blob/v3.2.0/docs/examples/schema/kafka-schema.odcs.yaml) uses `physicalType: topic`, a topic name in `physicalName` and a Kafka server with `host` and `format`. The adapter also accepts objects shared with dbt and Iceberg.
 
 ```ts

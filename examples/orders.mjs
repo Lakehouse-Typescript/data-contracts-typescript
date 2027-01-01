@@ -1,3 +1,5 @@
+// Run `npm run demo` from the repository root.
+
 import { readFile } from 'node:fs/promises';
 import {
   checkDbt, checkIceberg, checkKafka, parseContract, toDbt, toIcebergTable, toKafka, validateRows,

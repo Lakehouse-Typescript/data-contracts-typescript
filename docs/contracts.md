@@ -1,5 +1,9 @@
 # Contracts and data checks
 
+[Project overview](../README.md) · [Quick start](../README.md#try-the-orders-example) · [CLI](../README.md#use-the-cli)
+
+[Author and read ODCS](#author-and-read-odcs) · [Resolve references](#resolve-references) · [Supply variables](#supply-variables) · [Check records](#check-records) · [Share one schema across Arrow and Parquet](#share-one-schema-across-arrow-and-parquet) · [Apply quality rules](#apply-quality-rules)
+
 ## Author and read ODCS
 
 The package includes the [ODCS v3.2.0 companion schema](https://github.com/bitol-io/open-data-contract-standard/blob/d0a71fdc6da6731b0418ed24abd187aaffb99057/schema/odcs-json-schema-v3.2.0.json) for offline validation. Editors can use `data-contracts-typescript/odcs.schema.json`. The same schema validates every API version listed in its `apiVersion` enumeration. `createContract` and the native importers write v3.2.0.

@@ -31,8 +31,8 @@ Options
   --references      Resolve references within the contract
   --closed          Reject extra properties in row data
   --json            Write diagnostics, dbt properties or imported contracts as JSON
-  -h, --help        Print this guide
-  --version         Print the package version when used alone
+  -h, --help        Show this help
+  --version         Print the installed version when used alone
 
 Example:
   odcs validate examples/orders.odcs.yaml --json

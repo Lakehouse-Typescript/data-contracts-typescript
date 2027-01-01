@@ -1,5 +1,7 @@
 # Local verification
 
+[Project overview](../README.md) · [Quick start](../README.md#try-the-orders-example) · [CLI](../README.md#use-the-cli)
+
 Use Node.js 22.15 or newer and npm. From the root of the source checkout run the following commands.
 
 ```sh

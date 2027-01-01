@@ -1,5 +1,7 @@
 # dbt model contracts
 
+[Project overview](../README.md) · [Quick start](../README.md#try-the-orders-example) · [CLI](../README.md#use-the-cli)
+
 Generate a dbt [properties file](https://docs.getdbt.com/reference/resource-configs/contract) for the SQL models in your project. This example uses dbt 1.10.5+ [data test arguments](https://docs.getdbt.com/reference/resource-properties/data-tests).
 
 ```ts
