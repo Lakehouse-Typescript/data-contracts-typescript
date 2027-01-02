@@ -39,11 +39,12 @@ const kafka = toKafka(contract, { format: 'json' });
 const dbt = toDbt(contract);
 const table = toIcebergTable(contract);
 
-console.log(kafka.value.subject, dbt.models[0].name, table.partitionSpec);
+console.log(kafka.value.subject, dbt.models[0]?.name, table.partitionSpec);
 const issues = validateRows(contract, [
   { order_id: 103, region: 'eu', status: 'shipped', total_cents: 2200 },
 ]);
-console.log(issues[0].path, issues[0].code); // /rows/0/status enum
+const [issue] = issues;
+if (issue) console.log(issue.path, issue.code); // /rows/0/status enum
 ```
 
 | Target | Generate | Import | Check drift |
@@ -75,7 +76,7 @@ const datasets = createDatasetLineage({
   inputs: { orders: input },
   outputs: [],
 });
-console.log(datasets.inputs[0].inputFacets, diagnostics);
+console.log(datasets.inputs[0]?.inputFacets, diagnostics);
 ```
 
 The `version` option is the dataset version as text. The contract keeps its own version. The first assertion, `odcs.schema`, counts structural diagnostics. The remaining assertions cover executable rules with `pass`, `fail`, `error` or `skip` status. Use `evaluate` for SQL and custom rules. Queries, input rows and evaluator error messages stay local. The returned diagnostics use the same paths as `validateRows`.

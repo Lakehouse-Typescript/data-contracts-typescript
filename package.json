@@ -20,6 +20,10 @@
   "types": "./dist/index.d.ts",
   "bin": { "odcs": "./dist/cli.js" },
   "exports": {
+    "./errors": {
+      "types": "./dist/error-catalog.d.ts",
+      "default": "./dist/error-catalog.js"
+    },
     ".": "./dist/index.js",
     "./core": "./dist/core.js",
     "./kafka": "./dist/kafka/index.js",

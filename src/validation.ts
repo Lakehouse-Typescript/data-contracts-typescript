@@ -168,3 +168,7 @@ export function assertContract(input: unknown, options?: ValidationOptions): ass
   const errors = validateContract(input, options);
   if (errors.length) throw new ContractError(errors);
 }
+
+export function isContractError(error: unknown): error is ContractError {
+  return error instanceof ContractError;
+}

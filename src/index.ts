@@ -98,3 +98,4 @@ export {
   type ParquetColumn,
   type ParquetColumnType,
 } from './columnar.ts';
+export { isContractError } from './validation.ts';
