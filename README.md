@@ -1,4 +1,4 @@
-# Data Contracts TypeScript
+# Data Contracts TypeScript - Validate Kafka, dbt and Apache Iceberg schemas
 
 Use one [Open Data Contract Standard](https://bitol-io.github.io/open-data-contract-standard/latest/) document to describe a Kafka event, enforce a dbt model and define an Apache Iceberg table. Validate the contract, check a batch of records, or compare an existing schema with the contract.
 
